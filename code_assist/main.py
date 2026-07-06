@@ -1,7 +1,8 @@
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-import ollama
+
+import tools.llm_client
 from rag_engine import CodeRAGEngine
 
 app = FastAPI()
@@ -36,7 +37,7 @@ async def chat(req: QueryRequest):
 
     # 3. 流式调用 Ollama
     def stream():
-        response = ollama.chat(model="qwen3.5:4b", messages=messages, stream=True)
+        response = tools.llm_client.chat(messages)
         for chunk in response:
             yield chunk['message']['content']
 

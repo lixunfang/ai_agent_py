@@ -6,6 +6,8 @@ import tree_sitter_python as tspython
 import tree_sitter_java as tsjava
 from tree_sitter import Language, Parser
 
+from tools import llm_client
+
 # 初始化代码解析器
 PY_LANGUAGE = Language(tspython.language())
 # JAVA_LANGUAGE = Language(tsjava.language())
@@ -18,8 +20,8 @@ class CodeRAGEngine:
         self.repo_path = repo_path
         # 使用 Ollama 本地 Embedding 模型
         self.embed_fn = embedding_functions.OllamaEmbeddingFunction(
-            url="http://localhost:11434/api/embeddings",
-            model_name="nomic-embed-text-v2-moe:latest"
+            url=llm_client.OLLAMA_EMBEDDING_URL,
+            model_name=llm_client.OLLAMA_EMBEDDING_MODEL_NAME
         )
         self.client = chromadb.PersistentClient(path="./chroma_db")
         self.collection = self.client.get_or_create_collection(
