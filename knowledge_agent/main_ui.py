@@ -9,9 +9,11 @@ from PyQt5.QtGui import QTextCursor
 from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler
 
+import index_builder
+
+
 class NoteHandler(FileSystemEventHandler):
     """文件监控事件处理器"""
-
     def __init__(self, ui_callback, cooldown_seconds=2):
         self.ui_callback = ui_callback  # 回调更新UI
         self.cooldown = cooldown_seconds
@@ -35,16 +37,66 @@ class NoteHandler(FileSystemEventHandler):
         self.ui_callback(path, event_type)
 
 class KnowledgeBaseUI(QMainWindow):
-    def __init__(self, agent, root_path):
+    def __init__(self, agent, root_path, parser, index):
         super().__init__()
         self.agent = agent
         self.root_path = Path(root_path)
         self.observer = None
         self.note_cache = {}  # 缓存笔记数据
+        self.parser = parser
+        self.index = index
+        self.index_builder = None
+        self.is_indexing = False
 
         self.init_ui()
+        self.init_index()  # 先建立索引
         self.init_watcher()
         self.refresh_notes()
+
+    def init_index(self):
+        """初始化索引（扫描现有文件）"""
+        self.index_builder = index_builder.IndexBuilder(self.root_path, self.parser, self.index)
+        self.index_builder.progress.connect(self.on_index_progress)
+        self.index_builder.finished.connect(self.on_index_finished)
+        self.index_builder.error.connect(self.on_index_error)
+        self.index_builder.file_parsed.connect(self.on_file_parsed)
+
+        # 显示初始化状态
+        self.status_label.setText("📚 正在建立索引...")
+
+        # 在新线程中构建索引（避免阻塞UI）
+        def build():
+            self.index_builder.build_index(force_rebuild=False)
+
+        thread = threading.Thread(target=build, daemon=True)
+        thread.start()
+
+    def on_index_progress(self, current, total):
+        """索引进度更新"""
+        self.status_label.setText(f"📚 索引中: {current}/{total}")
+        # 更新进度条
+        if hasattr(self, 'progress_bar'):
+            self.progress_bar.setValue(int(current / total * 100))
+
+    def on_index_finished(self, count):
+        """索引完成"""
+        self.is_indexing = False
+        self.status_label.setText(f"✅ 索引完成: {count} 篇笔记")
+        self.refresh_notes()
+
+        # 隐藏进度条
+        if hasattr(self, 'progress_bar'):
+            self.progress_bar.setVisible(False)
+
+    def on_index_error(self, error_msg):
+        """索引错误"""
+        self.is_indexing = False
+        self.status_label.setText(f"❌ 索引错误: {error_msg}")
+
+    def on_file_parsed(self, filename):
+        """文件解析完成"""
+        # 可以忽略，或者显示在状态栏
+        pass
 
     def init_ui(self):
         """初始化UI界面"""
@@ -101,10 +153,17 @@ class KnowledgeBaseUI(QMainWindow):
         self.status_label = QLabel("就绪")
         self.status_label.setStyleSheet("color: #666;")
 
+        # 在底部添加进度条
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setVisible(False)
+        self.progress_bar.setMaximumHeight(15)
+
         bottom_layout.addWidget(QLabel("查询:"))
         bottom_layout.addWidget(self.query_input, 2)
         bottom_layout.addWidget(self.query_btn)
         bottom_layout.addWidget(self.status_label, 1)
+        # 将进度条加入到布局中
+        bottom_layout.addWidget(self.progress_bar)
         bottom_widget.setLayout(bottom_layout)
 
         # 主布局
@@ -126,6 +185,7 @@ class KnowledgeBaseUI(QMainWindow):
         exit_action = QAction("退出", self)
         exit_action.triggered.connect(self.close)
         file_menu.addAction(exit_action)
+
 
     def init_watcher(self):
         """初始化文件监控"""

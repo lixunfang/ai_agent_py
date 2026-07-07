@@ -3,6 +3,7 @@ import sqlite3
 import json
 from queue import Queue
 from threading import Lock
+from typing import Optional
 
 
 class SQLiteConnectionPool:
@@ -60,7 +61,7 @@ class SQLiteConnectionPool:
 
 
 class NoteIndex:
-    def __init__(self, db_path='db/knowledge.db'):
+    def __init__(self, db_path='D:/Workspace/my/agent_practice/db/knowledge.db'):
         self.db_path = db_path
         self.pool = SQLiteConnectionPool(db_path)
         self._init_db()
@@ -117,14 +118,85 @@ class NoteIndex:
             self.pool.return_connection(conn)
 
     def count(self) -> int:
-        """同步获取索引数量"""
+        """获取索引数量"""
         conn = self.pool.get_connection()
         try:
             cursor = conn.execute('SELECT COUNT(*) as count FROM notes')
             row = cursor.fetchone()
             return row['count'] if row else 0
-        except:
-            return 0
         finally:
             self.pool.return_connection(conn)
 
+    def get_all(self):
+        """获取所有笔记"""
+        conn = self.pool.get_connection()
+        try:
+            cursor = conn.execute('SELECT * FROM notes ORDER BY title')
+            return [dict(row) for row in cursor.fetchall()]
+        finally:
+            self.pool.return_connection(conn)
+
+    def get_by_path(self, path: str) -> Optional[dict]:
+        """获取单条笔记"""
+        conn = self.pool.get_connection()
+        try:
+            cursor = conn.execute('SELECT * FROM notes WHERE path = ?', path)
+            row = cursor.fetchone()
+            return dict(row) if row else None
+        finally:
+            self.pool.return_connection(conn)
+
+    def clear(self):
+        """清空索引"""
+        conn = self.pool.get_connection()
+        try:
+            conn.execute('DELETE FROM notes')
+            conn.commit()
+        finally:
+            self.pool.return_connection(conn)
+
+    def batch_add(self, notes) -> int:
+        """批量添加笔记"""
+        conn = self.pool.get_connection()
+        try:
+            cursor = conn.cursor()
+            # 使用事务批量插入
+            cursor.execute('BEGIN TRANSACTION')
+
+            try:
+                for note in notes:
+                    cursor.execute('''
+                        INSERT OR REPLACE INTO notes 
+                        (path, title, tags, links, summary, content_preview, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                    ''', (
+                        note.path,
+                        note.title,
+                        json.dumps(note.tags, ensure_ascii=False),
+                        json.dumps(note.links, ensure_ascii=False),
+                        note.summary or '',
+                        note.content[:500] if note.content else '',
+                    ))
+
+                conn.commit()
+            except Exception as e:
+                conn.rollback()
+                raise e
+        finally:
+            self.pool.return_connection(conn)
+
+
+    def _row_to_note(self, row):
+        """转换数据库行为 Note 对象"""
+        from tools.markdown_parser import Note
+
+        return Note(
+            path=row['path'],
+            title=row['title'],
+            content='',  # 不存储完整内容
+            frontmatter={},
+            tags=json.loads(row['tags']) if row['tags'] else [],
+            links=json.loads(row['links']) if row['links'] else [],
+            summary=row['summary'] or '',
+            embedding=None
+        )

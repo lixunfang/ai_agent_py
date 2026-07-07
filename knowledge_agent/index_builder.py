@@ -39,6 +39,7 @@ class IndexBuilder(QObject):
 
         # 重新构建索引
         self._do_build_index()
+        return None
 
     def _do_build_index(self):
         """执行索引构建"""
@@ -56,10 +57,8 @@ class IndexBuilder(QObject):
             try:
                 content = file_path.read_text(encoding='utf-8')
                 note = self.parser.parse(content, str(file_path))
-
-                # 记录文件修改时间
-                note.file_mtime = file_path.stat().st_mtime
-
+                # # 记录文件修改时间
+                # note.file_mtime = file_path.stat().st_mtime
                 notes.append(note)
                 self.file_parsed.emit(file_path.name)
                 self.progress.emit(i + 1, total)
@@ -86,7 +85,6 @@ class IndexBuilder(QObject):
         try:
             content = file_path.read_text(encoding='utf-8')
             note = self.parser.parse(content, str(file_path))
-            note.file_mtime = file_path.stat().st_mtime
 
             # 检查是否存在
             existing = self.index.get_by_path(str(file_path))

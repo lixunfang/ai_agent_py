@@ -32,7 +32,7 @@ def main():
 
     # 启动 UI
     app = QApplication(sys.argv)
-    window = main_ui.KnowledgeBaseUI(agent, root_path=root)
+    window = main_ui.KnowledgeBaseUI(agent, root_path=root, parser=parser, index=index)
     window.show()
 
     # 启动文件监控
